@@ -29,4 +29,12 @@ ignore = [
   # operations.
   # Track: https://github.com/iced-rs/cryoglyph
   "RUSTSEC-2026-0253",
+
+  # zbus_names / zvariant / zvariant_derive — unmaintained, no fixed release.
+  # Pulled in transitively via zbus → mundy → iced_winit; not replaceable until
+  # that stack migrates upstream.
+  # Track: https://github.com/iced-rs/iced/issues
+  "RUSTSEC-2026-0370",
+  "RUSTSEC-2026-0371",
+  "RUSTSEC-2026-0372",
 ]
