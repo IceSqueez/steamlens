@@ -64,6 +64,7 @@ mod tests {
     fn make_state_with_achievement(id: &str) -> GameViewState {
         let mut state = GameViewState::new(0);
         state.achievements = vec![AchievementRow::from(AchievementData {
+            set_id: None,
             id: id.to_owned(),
             display_name: id.to_owned(),
             description: String::new(),
@@ -128,6 +129,7 @@ mod tests {
             state
                 .achievements
                 .push(types::AchievementRow::from(types::AchievementData {
+                    set_id: None,
                     id: id.clone(),
                     display_name: id.clone(),
                     description: String::new(),
@@ -155,5 +157,51 @@ mod tests {
             state.achievements.iter().all(|r| r.has_appeared),
             "all 3 achievements must be appeared after accumulator drains"
         );
+    }
+
+    fn two_set_state() -> GameViewState {
+        let mut state = GameViewState::new(1);
+        state.achievements = (0..4)
+            .map(|i| {
+                let mut row = AchievementRow::from(AchievementData {
+                    set_id: if i < 2 { None } else { Some(5) },
+                    id: format!("a{i}"),
+                    display_name: format!("a{i}"),
+                    description: String::new(),
+                    is_hidden: false,
+                    is_achieved: false,
+                    unlock_time: None,
+                    permission: 0,
+                    icon: None,
+                });
+                row.has_appeared = true;
+                row
+            })
+            .collect();
+        state.sets = vec![steamlens_core::AchievementSet {
+            id: 5,
+            name: "Extra".to_owned(),
+            dlc_app_id: None,
+            order: 1,
+            is_owned: true,
+            achievement_count: 2,
+        }];
+        state.recompute_derived();
+        state
+    }
+
+    #[test]
+    fn set_filter_resets_on_reload() {
+        let mut state = two_set_state();
+        let mut ctx = make_test_ctx();
+        let pick = types::SetFilter::Set(Some(5));
+        let _ = update(
+            &mut state,
+            GameViewMessage::SetFilterChanged(pick),
+            &mut ctx,
+        );
+        assert_eq!(state.derived.visible_indices.len(), 2);
+        let _ = update(&mut state, GameViewMessage::ReloadRequested, &mut ctx);
+        assert_eq!(state.set_filter, types::SetFilter::All);
     }
 }

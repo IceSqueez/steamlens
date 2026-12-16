@@ -4,7 +4,7 @@ use iced::Task;
 
 use super::messages::{GameViewEvent, GameViewMessage};
 use super::state::{GameViewPhase, GameViewState, compute_tier_breakdown};
-use super::types::{AchievementRow, BulkOp, StatRow, build_apply_payload};
+use super::types::{AchievementRow, BulkOp, SetFilter, StatRow, build_apply_payload};
 use crate::steam_worker::{SteamReply, SteamRequest, SteamWorker};
 
 fn dispatch_game_request(
@@ -56,11 +56,13 @@ pub fn handle_steam_reply(
         SteamReply::AchievementsFull {
             achievements,
             stats,
+            sets,
         } => {
             tracing::trace!(
                 app_id = state.app_id,
                 ach_count = achievements.len(),
                 stats_count = stats.len(),
+                sets_count = sets.len(),
                 "game_view: AchievementsFull received"
             );
             state.global_percentages_retries = 0;
@@ -103,6 +105,7 @@ pub fn handle_steam_reply(
                 })
                 .collect();
             state.stats = stats.into_iter().map(StatRow::from).collect();
+            state.sets = sets;
             state.phase = GameViewPhase::Ready;
 
             state.reveal_queue = state
@@ -410,6 +413,7 @@ pub fn update(
             state.reveal_queue.clear();
             state.icon_handles.clear();
             state.global_percentages_retries = 0;
+            state.set_filter = SetFilter::All;
             state.recompute_derived();
             let mut tasks: Vec<Task<GameViewMessage>> = Vec::new();
             if let Some(worker) = worker {
@@ -537,6 +541,12 @@ pub fn update(
             (Task::none(), GameViewEvent::None)
         }
 
+        GameViewMessage::SetFilterChanged(f) => {
+            state.set_filter = f;
+            state.recompute_scope();
+            (Task::none(), GameViewEvent::None)
+        }
+
         GameViewMessage::InvalidateCacheClicked(app_id) => {
             (Task::none(), GameViewEvent::InvalidateCache { app_id })
         }
@@ -546,6 +556,7 @@ pub fn update(
                 state.game_name = seeded.game_name;
                 state.achievements = seeded.achievements;
                 state.stats = seeded.stats;
+                state.sets = seeded.sets;
                 state.reveal_queue.clear();
                 state.recompute_derived();
 

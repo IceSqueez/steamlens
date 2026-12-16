@@ -383,6 +383,7 @@ mod tests {
 
     fn make_cache_entry(app_id: u32, earned: u32, total: u32, last_played: u64) -> GameCacheEntry {
         GameCacheEntry {
+            sets: Vec::new(),
             schema_version: crate::cache::CURRENT_SCHEMA_VERSION,
             app_id,
             name: format!("Game {app_id}"),
@@ -404,6 +405,7 @@ mod tests {
         is_achieved: bool,
     ) -> CachedAchievement {
         CachedAchievement {
+            set_id: None,
             api_name: name.to_owned(),
             display_name: name.to_owned(),
             description: String::new(),

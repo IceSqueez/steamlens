@@ -1,6 +1,7 @@
 mod card;
 mod footer_modal;
 mod grid;
+mod set_tabs;
 
 use iced::widget::Id as WidgetId;
 use iced::widget::{button, column, container, opaque, stack, text};
@@ -118,6 +119,7 @@ fn loaded_view<'a>(
         skeleton_phase,
         hovered_bar_slice: state.hovered_bar_slice,
         summary: state.derived.summary,
+        scope: state.scope().map(|set| set.name.as_str()),
         theme: app_theme,
     });
     let body = achievements_tab(state, skeleton_phase, app_theme);

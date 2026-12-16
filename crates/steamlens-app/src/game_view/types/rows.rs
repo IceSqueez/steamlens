@@ -114,6 +114,7 @@ mod tests {
     ) -> AchievementRow {
         AchievementRow {
             data: AchievementData {
+                set_id: None,
                 id: "test".to_owned(),
                 display_name: "Test".to_owned(),
                 description: String::new(),

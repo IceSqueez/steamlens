@@ -20,6 +20,7 @@ mod tests {
 
     fn make_entry(app_id: u32, name: &str) -> GameCacheEntry {
         GameCacheEntry {
+            sets: Vec::new(),
             schema_version: CURRENT_SCHEMA_VERSION,
             app_id,
             name: name.to_owned(),
@@ -28,6 +29,7 @@ mod tests {
             cached_at: 1_746_360_000,
             achievements: vec![
                 CachedAchievement {
+                    set_id: None,
                     api_name: "KILL_BOSS".to_owned(),
                     display_name: "Miner for Fire".to_owned(),
                     description: "Defeat the Wall of Flesh.".to_owned(),
@@ -39,6 +41,7 @@ mod tests {
                     global_percent: Some(18.5),
                 },
                 CachedAchievement {
+                    set_id: None,
                     api_name: "NEVER_EARNED".to_owned(),
                     display_name: "Hidden Gem".to_owned(),
                     description: String::new(),
@@ -266,6 +269,7 @@ mod tests {
 
     fn empty_ach(api: &str) -> CachedAchievement {
         CachedAchievement {
+            set_id: None,
             api_name: api.to_owned(),
             display_name: String::new(),
             description: String::new(),
@@ -280,6 +284,7 @@ mod tests {
 
     fn filled_ach(api: &str, name: &str, desc: &str, is_hidden: bool) -> CachedAchievement {
         CachedAchievement {
+            set_id: None,
             api_name: api.to_owned(),
             display_name: name.to_owned(),
             description: desc.to_owned(),
@@ -294,6 +299,7 @@ mod tests {
 
     fn shell_entry(achievements: Vec<CachedAchievement>, genre: Option<String>) -> GameCacheEntry {
         GameCacheEntry {
+            sets: Vec::new(),
             schema_version: CURRENT_SCHEMA_VERSION,
             app_id: 1,
             name: "X".to_owned(),
@@ -376,6 +382,95 @@ mod tests {
         assert_eq!(new.achievements[0].display_name, "Kept");
     }
 
+    fn sample_set() -> crate::cache::types::CachedAchievementSet {
+        crate::cache::types::CachedAchievementSet {
+            id: -2,
+            name: "Extra Content".to_owned(),
+            dlc_app_id: Some(777),
+            order: -1,
+            is_owned: false,
+            achievement_count: 12,
+        }
+    }
+
+    #[tokio::test]
+    async fn game_cache_round_trip_preserves_sets() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let path = dir.path().join("300.json");
+        let mut entry = make_entry(300, "Sets Game");
+        entry.sets = vec![sample_set()];
+        entry.achievements[0].set_id = Some(-2);
+
+        write_game_cache_at(&path, &entry).await.expect("write");
+        let restored = load_game_cache_from_path(&path).await.expect("load");
+
+        assert_eq!(restored.schema_version, 9);
+        assert_eq!(restored.sets, vec![sample_set()]);
+        assert_eq!(restored.achievements[0].set_id, Some(-2));
+        assert_eq!(restored.achievements[1].set_id, None);
+    }
+
+    #[tokio::test]
+    async fn entry_without_set_member_count_is_a_cache_miss() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let path = dir.path().join("302.json");
+        let mut entry = make_entry(302, "Dev");
+        entry.sets = vec![sample_set()];
+        let mut json = serde_json::to_value(&entry).expect("serialize");
+        json["sets"][0]
+            .as_object_mut()
+            .expect("set object")
+            .remove("achievement_count");
+        std::fs::write(&path, serde_json::to_vec(&json).expect("bytes")).expect("write");
+
+        assert!(load_game_cache_from_path(&path).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn load_game_cache_previous_schema_returns_none() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let path = dir.path().join("301.json");
+        let mut entry = make_entry(301, "Old");
+        entry.schema_version = CURRENT_SCHEMA_VERSION - 1;
+        std::fs::write(&path, serde_json::to_vec(&entry).expect("serialize")).expect("write");
+
+        assert!(load_game_cache_from_path(&path).await.is_none());
+    }
+
+    #[test]
+    fn merge_keeps_old_sets_when_new_has_none() {
+        let mut old_ach = filled_ach("ACH_A", "A", "", false);
+        old_ach.set_id = Some(-2);
+        let mut old = shell_entry(vec![old_ach], None);
+        old.sets = vec![sample_set()];
+        let mut new = shell_entry(vec![empty_ach("ACH_A")], None);
+
+        merge_preserved_fields(&mut new, &old);
+
+        assert_eq!(new.sets, vec![sample_set()]);
+        assert_eq!(new.achievements[0].set_id, Some(-2));
+    }
+
+    #[test]
+    fn merge_keeps_new_sets_when_present() {
+        let mut old_ach = filled_ach("ACH_A", "A", "", false);
+        old_ach.set_id = Some(-2);
+        let mut old = shell_entry(vec![old_ach], None);
+        old.sets = vec![sample_set()];
+
+        let mut new_ach = empty_ach("ACH_A");
+        new_ach.set_id = Some(5);
+        let mut new = shell_entry(vec![new_ach], None);
+        let mut other = sample_set();
+        other.id = 5;
+        new.sets = vec![other.clone()];
+
+        merge_preserved_fields(&mut new, &old);
+
+        assert_eq!(new.sets, vec![other]);
+        assert_eq!(new.achievements[0].set_id, Some(5));
+    }
+
     #[test]
     fn cache_write_lock_same_app_id_returns_same_arc() {
         let l1 = cache_write_lock(91337);
@@ -402,6 +497,7 @@ mod tests {
         let path = dir.path().join("91340.json");
 
         let filled = GameCacheEntry {
+            sets: Vec::new(),
             schema_version: CURRENT_SCHEMA_VERSION,
             app_id: 91340,
             name: "Race Test".to_owned(),
@@ -409,6 +505,7 @@ mod tests {
             steam_last_played: 0,
             cached_at: 0,
             achievements: vec![CachedAchievement {
+                set_id: None,
                 api_name: "ACH_X".to_owned(),
                 display_name: "Filled Display".to_owned(),
                 description: "Filled Description.".to_owned(),
@@ -430,7 +527,9 @@ mod tests {
         };
 
         let empty = GameCacheEntry {
+            sets: Vec::new(),
             achievements: vec![CachedAchievement {
+                set_id: None,
                 api_name: "ACH_X".to_owned(),
                 display_name: String::new(),
                 description: String::new(),

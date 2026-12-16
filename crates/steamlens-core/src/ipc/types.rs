@@ -15,6 +15,17 @@ pub struct AchievementData {
     pub unlock_time: Option<u32>,
     pub permission: u32,
     pub icon: Option<AchievementIcon>,
+    pub set_id: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AchievementSet {
+    pub id: i32,
+    pub name: String,
+    pub dlc_app_id: Option<u32>,
+    pub order: i32,
+    pub is_owned: bool,
+    pub achievement_count: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -64,6 +75,7 @@ pub struct AchievementsFullPayload {
     pub achievements: Vec<AchievementData>,
     pub stats: Vec<StatData>,
     pub genre: Option<String>,
+    pub sets: Vec<AchievementSet>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]

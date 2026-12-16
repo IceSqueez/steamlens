@@ -22,7 +22,7 @@ pub struct StatDescriptor {
     pub min_value: Option<i64>,
 }
 
-pub(crate) fn load(app_id: u32) -> Result<Vec<StatDescriptor>, SteamError> {
+pub(crate) fn load_schema_root(app_id: u32) -> Result<Option<Value>, SteamError> {
     let steam_root = paths::steam_install_root_candidates()
         .into_iter()
         .next()
@@ -32,14 +32,19 @@ pub(crate) fn load(app_id: u32) -> Result<Vec<StatDescriptor>, SteamError> {
 
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(_) => return Ok(Vec::new()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Ok(None),
     };
 
-    let vdf_root =
-        steamlens_vdf::parse(&bytes).map_err(|source| SteamError::SchemaParseError { source })?;
+    steamlens_vdf::parse(&bytes)
+        .map(Some)
+        .map_err(|source| SteamError::SchemaParseError { source })
+}
 
-    Ok(extract_stats(&vdf_root, app_id))
+pub(crate) fn load(app_id: u32) -> Result<Vec<StatDescriptor>, SteamError> {
+    Ok(load_schema_root(app_id)?
+        .map(|root| extract_stats(&root, app_id))
+        .unwrap_or_default())
 }
 
 fn extract_stats(vdf_root: &Value, app_id: u32) -> Vec<StatDescriptor> {

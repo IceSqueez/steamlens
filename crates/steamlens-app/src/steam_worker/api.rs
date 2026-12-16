@@ -30,6 +30,7 @@ pub enum SteamReply {
     AchievementsFull {
         achievements: Vec<steamlens_core::AchievementData>,
         stats: Vec<steamlens_core::StatData>,
+        sets: Vec<steamlens_core::AchievementSet>,
     },
     LoadFailed(String),
     ChangesSaved,

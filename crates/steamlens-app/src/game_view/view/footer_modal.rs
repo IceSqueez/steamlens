@@ -154,7 +154,7 @@ pub(super) fn footer_bar(
         space().width(20).into()
     };
 
-    let bulk_buttons = bulk_action_buttons();
+    let bulk_buttons = bulk_action_buttons(state);
 
     let vert_divider = container(space())
         .width(Length::Fixed(1.0))

@@ -1,16 +1,19 @@
-use std::sync::LazyLock;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock};
 
 use iced::widget::{button, column, container, row, space, stack, text};
 use iced::{Alignment, Color, Element, Length, Padding};
 
-use super::card::{achievement_card_widget, legendary_glow_overlay};
+use super::card::{SetChip, achievement_card_widget, legendary_glow_overlay};
+use super::set_tabs::{empty_notice, tab_strip};
 use crate::game_view::types::RarityTier;
-use crate::game_view::types::{AchievementRow, BulkOp};
+use crate::game_view::types::{AchievementRow, BulkOp, bulk_counts, bulk_labels};
 use crate::game_view::{GameViewMessage, GameViewState};
 use crate::ui::grid::{GridLayout, responsive_card_grid};
 use crate::ui::theme::{palette, theme_from_iced};
 use crate::ui::widgets::skeleton::{SKELETON_DEFAULT_RADIUS, skeleton_box};
 
+const BULK_SCOPE_MAX_WIDTH: f32 = 160.0;
 pub(super) const ACH_CARD_GAP: f32 = 12.0;
 pub(super) const ACH_MIN_GAP: f32 = 12.0;
 pub(super) const ACH_CARD_WIDTH: f32 = 260.0;
@@ -32,13 +35,21 @@ pub(super) fn achievements_tab<'a>(
     app_theme: crate::ui::theme::AppTheme,
 ) -> Element<'a, GameViewMessage> {
     let mut col = column![].spacing(0).height(Length::Fill);
+    if let Some(strip) = tab_strip(state) {
+        col = col.push(strip);
+    }
     col = col.push(achievement_list(state, skeleton_phase, app_theme));
     col.into()
 }
 
-pub(super) fn bulk_action_buttons<'a>() -> Element<'a, GameViewMessage> {
+pub(super) fn bulk_action_buttons(state: &GameViewState) -> Element<'_, GameViewMessage> {
+    let labels = bulk_labels(
+        state.scope(),
+        bulk_counts(&state.achievements, &state.derived.visible_indices),
+        state.cache_only,
+    );
     let mk_outlined =
-        |lbl: &'static str, use_accent: bool, m: GameViewMessage| -> Element<'_, GameViewMessage> {
+        |lbl: String, use_accent: bool, m: GameViewMessage| -> Element<'_, GameViewMessage> {
             button(
                 text(lbl)
                     .size(12)
@@ -73,18 +84,42 @@ pub(super) fn bulk_action_buttons<'a>() -> Element<'a, GameViewMessage> {
             .into()
         };
 
-    let unlock_btn = mk_outlined(
-        "Unlock all",
-        true,
-        GameViewMessage::BulkAction(BulkOp::Unlock),
-    );
-    let lock_btn = mk_outlined("Lock all", false, GameViewMessage::BulkAction(BulkOp::Lock));
-    let invert_btn = mk_outlined("Invert", false, GameViewMessage::BulkAction(BulkOp::Invert));
-
-    row![unlock_btn, lock_btn, invert_btn]
-        .spacing(6)
-        .align_y(Alignment::Center)
-        .into()
+    let mut actions = row![].spacing(6).align_y(Alignment::Center);
+    if let Some(caption) = labels.scope_caption {
+        actions = actions.push(
+            container(text(caption).size(12).wrapping(text::Wrapping::None).style(
+                |t: &iced::Theme| iced::widget::text::Style {
+                    color: Some(palette(theme_from_iced(t)).text_primary),
+                },
+            ))
+            .max_width(BULK_SCOPE_MAX_WIDTH)
+            .clip(true),
+        );
+    }
+    actions = actions
+        .push(mk_outlined(
+            labels.unlock,
+            true,
+            GameViewMessage::BulkAction(BulkOp::Unlock),
+        ))
+        .push(mk_outlined(
+            labels.lock,
+            false,
+            GameViewMessage::BulkAction(BulkOp::Lock),
+        ))
+        .push(mk_outlined(
+            labels.invert,
+            false,
+            GameViewMessage::BulkAction(BulkOp::Invert),
+        ));
+    if let Some(note) = labels.note {
+        actions = actions.push(text(note).size(11).wrapping(text::Wrapping::None).style(
+            |t: &iced::Theme| iced::widget::text::Style {
+                color: Some(palette(theme_from_iced(t)).text_muted),
+            },
+        ));
+    }
+    actions.into()
 }
 
 pub(super) fn achievement_list(
@@ -92,6 +127,10 @@ pub(super) fn achievement_list(
     skeleton_phase: f32,
     app_theme: crate::ui::theme::AppTheme,
 ) -> Element<'_, GameViewMessage> {
+    if let Some(notice) = empty_notice(state, app_theme) {
+        return notice;
+    }
+
     if state.achievements.is_empty() {
         return build_skeleton_ach_grid(state, skeleton_phase);
     }
@@ -108,6 +147,7 @@ pub(super) fn achievement_list(
     let tier_map = state.derived.tier_map.clone();
     let cache_only = state.cache_only;
     let icon_handles = &state.icon_handles;
+    let set_chips = set_chip_lookup(state);
 
     responsive_card_grid(
         cards,
@@ -125,6 +165,7 @@ pub(super) fn achievement_list(
         move |entry: &&AchievementRow| {
             let tier = tier_map.get(&entry.data.id).copied();
             let icon_handle = icon_handles.get(&entry.data.id).cloned();
+            let set_chip = set_chips.get(&entry.data.set_id).cloned();
             let is_ready = entry.is_spoiler_hidden()
                 || cache_only
                 || (entry.data.icon.is_some() && entry.rarity_percent.is_some());
@@ -136,6 +177,7 @@ pub(super) fn achievement_list(
                     tier,
                     app_theme,
                     icon_handle,
+                    set_chip,
                 );
                 if matches!(tier, Some(RarityTier::Legendary)) && entry.effective_achieved() {
                     let overlay = legendary_glow_overlay(
@@ -153,6 +195,23 @@ pub(super) fn achievement_list(
             }
         },
     )
+}
+
+pub(super) fn set_chip_lookup(state: &GameViewState) -> HashMap<Option<i32>, SetChip> {
+    state
+        .derived
+        .sets
+        .iter()
+        .map(|set| {
+            (
+                set.id,
+                SetChip {
+                    color_index: set.color_index,
+                    name: Arc::from(set.name.as_str()),
+                },
+            )
+        })
+        .collect()
 }
 
 pub(super) fn build_skeleton_ach_grid(
@@ -261,4 +320,48 @@ pub(super) fn build_skeleton_ach_card(
         });
 
     card_container.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game_view::types::{AchievementData, AchievementRow};
+
+    fn state_with(set_ids: &[Option<i32>]) -> GameViewState {
+        let mut state = GameViewState::new(0);
+        state.achievements = set_ids
+            .iter()
+            .enumerate()
+            .map(|(i, set_id)| {
+                AchievementRow::from(AchievementData {
+                    set_id: *set_id,
+                    id: format!("a{i}"),
+                    display_name: format!("a{i}"),
+                    description: String::new(),
+                    is_hidden: false,
+                    is_achieved: false,
+                    unlock_time: None,
+                    permission: 0,
+                    icon: None,
+                })
+            })
+            .collect();
+        state.recompute_derived();
+        state
+    }
+
+    #[test]
+    fn no_chips_for_zero_or_one_non_empty_set() {
+        for ids in [vec![], vec![None, None], vec![Some(4), Some(4)]] {
+            assert!(set_chip_lookup(&state_with(&ids)).is_empty());
+        }
+    }
+
+    #[test]
+    fn chips_map_each_set_to_its_color_index() {
+        let chips = set_chip_lookup(&state_with(&[None, Some(7), Some(7)]));
+        assert_eq!(chips.len(), 2);
+        assert_eq!(chips[&None].color_index, 0);
+        assert_eq!(chips[&Some(7)].color_index, 1);
+    }
 }

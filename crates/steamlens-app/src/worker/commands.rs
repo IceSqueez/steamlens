@@ -50,8 +50,15 @@ pub(super) async fn load_achievements_and_stats(client: &Client, app_id: u32) ->
             achievements: Vec::new(),
             stats: Vec::new(),
             genre: None,
+            sets: Vec::new(),
         });
     }
+
+    let layout = client.achievement_set_layout(app_id).unwrap_or_else(|e| {
+        tracing::warn!(app_id, error = %e, "achievement set layout unavailable");
+        Default::default()
+    });
+    let sets = layout.resolve_sets(|dlc_app_id| client.is_subscribed_app(dlc_app_id));
 
     let mut achievements = Vec::with_capacity(count as usize);
     for i in 0..count {
@@ -96,6 +103,7 @@ pub(super) async fn load_achievements_and_stats(client: &Client, app_id: u32) ->
         };
 
         achievements.push(AchievementData {
+            set_id: layout.set_id_of(&id),
             id,
             display_name,
             description,
@@ -142,6 +150,7 @@ pub(super) async fn load_achievements_and_stats(client: &Client, app_id: u32) ->
         achievements,
         stats,
         genre,
+        sets,
     })
 }
 

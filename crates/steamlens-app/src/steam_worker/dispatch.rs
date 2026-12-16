@@ -108,6 +108,7 @@ pub(super) fn handle_worker_response(
                 SteamReply::AchievementsFull {
                     achievements: payload.achievements,
                     stats: payload.stats,
+                    sets: payload.sets,
                 },
             ),
             Err(err_msg) => reply(reply_sender, app_id, SteamReply::LoadFailed(err_msg)),

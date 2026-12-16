@@ -21,6 +21,7 @@ pub(crate) fn recompute_tier_breakdown_if_missing(entry: &mut GameCacheEntry) {
         .iter()
         .map(|a| {
             let data = AchievementData {
+                set_id: None,
                 id: a.api_name.clone(),
                 display_name: a.display_name.clone(),
                 description: a.description.clone(),
@@ -50,6 +51,7 @@ pub(crate) fn compute_seed_from_cache(cached: &GameCacheEntry) -> game_view::See
         .map(|a| {
             let icon = cache::icons::load_blocking(app_id, &a.api_name);
             let data = AchievementData {
+                set_id: a.set_id,
                 id: a.api_name.clone(),
                 display_name: a.display_name.clone(),
                 description: a.description.clone(),
@@ -94,6 +96,7 @@ pub(crate) fn compute_seed_from_cache(cached: &GameCacheEntry) -> game_view::See
         game_name: cached.name.clone(),
         achievements,
         stats,
+        sets: cached.sets.iter().map(Into::into).collect(),
     }
 }
 
@@ -108,6 +111,7 @@ pub(crate) fn spawn_seed_task(app_id: u32, cached: GameCacheEntry) -> Task<Messa
                         game_name: String::new(),
                         achievements: Vec::new(),
                         stats: Vec::new(),
+                        sets: Vec::new(),
                     }
                 })
         },
@@ -165,6 +169,7 @@ pub(crate) fn build_cache_entry_from_scan(
         .iter()
         .map(|a| {
             let data = AchievementData {
+                set_id: None,
                 id: a.id.clone(),
                 display_name: String::new(),
                 description: String::new(),
@@ -208,6 +213,7 @@ pub(crate) fn build_cache_entry_from_scan(
             is_achieved: a.is_achieved,
             earned_at: None,
             global_percent: scanned.global_percentages.get(&a.id).map(|p| *p as f64),
+            set_id: None,
         })
         .collect();
 
@@ -224,6 +230,7 @@ pub(crate) fn build_cache_entry_from_scan(
         tier_breakdown,
         genre: scanned.genre.clone(),
         playtime_minutes,
+        sets: Vec::new(),
     }
 }
 
@@ -254,6 +261,7 @@ pub(crate) fn build_game_view_cache_entry(
             is_achieved: r.data.is_achieved,
             earned_at: r.data.unlock_time.map(|t| t as u64),
             global_percent: r.rarity_percent.map(|p| p as f64),
+            set_id: r.data.set_id,
         })
         .collect();
 
@@ -301,5 +309,6 @@ pub(crate) fn build_game_view_cache_entry(
         tier_breakdown: state.tier_breakdown.clone(),
         genre: None,
         playtime_minutes,
+        sets: state.sets.iter().map(Into::into).collect(),
     }
 }

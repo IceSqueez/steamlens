@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::game_view::types::RarityTier;
 
-pub const CURRENT_SCHEMA_VERSION: u32 = 8;
+pub const CURRENT_SCHEMA_VERSION: u32 = 9;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameCacheEntry {
@@ -18,6 +18,43 @@ pub struct GameCacheEntry {
     pub tier_breakdown: Vec<(RarityTier, u32)>,
     pub genre: Option<String>,
     pub playtime_minutes: Option<u32>,
+    pub sets: Vec<CachedAchievementSet>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CachedAchievementSet {
+    pub id: i32,
+    pub name: String,
+    pub dlc_app_id: Option<u32>,
+    pub order: i32,
+    pub is_owned: bool,
+    pub achievement_count: u32,
+}
+
+impl From<&steamlens_core::AchievementSet> for CachedAchievementSet {
+    fn from(set: &steamlens_core::AchievementSet) -> Self {
+        Self {
+            id: set.id,
+            name: set.name.clone(),
+            dlc_app_id: set.dlc_app_id,
+            order: set.order,
+            is_owned: set.is_owned,
+            achievement_count: set.achievement_count,
+        }
+    }
+}
+
+impl From<&CachedAchievementSet> for steamlens_core::AchievementSet {
+    fn from(set: &CachedAchievementSet) -> Self {
+        Self {
+            id: set.id,
+            name: set.name.clone(),
+            dlc_app_id: set.dlc_app_id,
+            order: set.order,
+            is_owned: set.is_owned,
+            achievement_count: set.achievement_count,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,6 +70,7 @@ pub struct CachedAchievement {
     pub is_achieved: bool,
     pub earned_at: Option<u64>,
     pub global_percent: Option<f64>,
+    pub set_id: Option<i32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

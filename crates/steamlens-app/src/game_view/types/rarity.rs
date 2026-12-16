@@ -105,6 +105,7 @@ mod tests {
     fn make_achievement_row(id: &str, rarity: Option<f32>) -> AchievementRow {
         AchievementRow {
             data: AchievementData {
+                set_id: None,
                 id: id.to_owned(),
                 display_name: id.to_owned(),
                 description: String::new(),

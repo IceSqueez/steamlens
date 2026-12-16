@@ -69,6 +69,12 @@ pub(crate) fn merge_preserved_fields(new: &mut GameCacheEntry, old: &GameCacheEn
         if !ach.is_hidden && prev.is_hidden {
             ach.is_hidden = true;
         }
+        if ach.set_id.is_none() && new.sets.is_empty() {
+            ach.set_id = prev.set_id;
+        }
+    }
+    if new.sets.is_empty() {
+        new.sets = old.sets.clone();
     }
     if new.genre.is_none() && old.genre.is_some() {
         new.genre = old.genre.clone();

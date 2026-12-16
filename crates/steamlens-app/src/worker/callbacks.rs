@@ -43,6 +43,7 @@ pub(super) async fn wait_for_stats_received(
                                 achievements: Vec::new(),
                                 stats: Vec::new(),
                                 genre: None,
+                                sets: Vec::new(),
                             },
                         ));
                     }

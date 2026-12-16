@@ -1,10 +1,12 @@
-use iced::widget::{column, row, text};
+use iced::widget::{column, container, row, text};
 use iced::{Alignment, Element, Length};
 
 use crate::game_view::types::RarityTier;
 use crate::ui::theme::{palette, theme_from_iced};
 
 use super::format::format_thousands;
+
+const SCOPE_LABEL_MAX_WIDTH: f32 = 220.0;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WidgetSummary {
@@ -106,8 +108,32 @@ pub fn earnings_row<'a, M: 'a>(summary: &WidgetSummary) -> Element<'a, M> {
 }
 
 pub fn breakdown_row<'a, M: 'a>(summary: &WidgetSummary) -> Element<'a, M> {
+    scoped_breakdown_row(summary, None)
+}
+
+pub fn scoped_breakdown_row<'a, M: 'a>(
+    summary: &WidgetSummary,
+    scope: Option<&'a str>,
+) -> Element<'a, M> {
+    let mut label = row![breakdown_label::<M>()]
+        .spacing(6)
+        .align_y(Alignment::Center);
+    if let Some(name) = scope {
+        label = label.push(
+            container(
+                text(format!("\u{00B7} {name}"))
+                    .size(10)
+                    .wrapping(text::Wrapping::None)
+                    .style(|t: &iced::Theme| iced::widget::text::Style {
+                        color: Some(palette(theme_from_iced(t)).text_primary),
+                    }),
+            )
+            .max_width(SCOPE_LABEL_MAX_WIDTH)
+            .clip(true),
+        );
+    }
     row![
-        breakdown_label::<M>(),
+        label,
         iced::widget::Space::new().width(Length::Fill),
         earnings_row::<M>(summary),
     ]

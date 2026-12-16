@@ -13,13 +13,13 @@ pub fn header_content<'a>(
     use crate::screen::{SegmentItem, SegmentedControlConfig};
     use types::AchievementSort;
 
-    let sort_items: Vec<SegmentItem<'_>> = AchievementSort::ALL
-        .iter()
-        .copied()
+    let set_ui = state.derived.set_ui_active();
+    let active_sort = state.achievement_sort.effective(set_ui);
+    let sort_items: Vec<SegmentItem<'_>> = AchievementSort::offered(set_ui)
         .map(|s| SegmentItem {
             label: Cow::Borrowed(s.short_label()),
             tooltip: Some(s.tooltip()),
-            selected: state.achievement_sort == s,
+            selected: active_sort == s,
             on_press: crate::Message::GameView(GameViewMessage::AchievementSortChanged(s)),
         })
         .collect();
@@ -86,12 +86,8 @@ fn build_rarity_tier_strip(
     const TIER_PILL_PAD_H: u32 = 9;
     const TIER_PILL_PAD_V: u32 = 4;
 
-    let tier_map = &state.derived.tier_map;
-    let hidden_count = state
-        .achievements
-        .iter()
-        .filter(|r| r.data.is_hidden)
-        .count();
+    let tier_counts = &state.derived.tier_counts;
+    let hidden_count = tier_counts.hidden;
 
     let any_selected = !state.rarity_tier_set.is_empty() || state.include_hidden;
 
@@ -103,7 +99,7 @@ fn build_rarity_tier_strip(
         (RarityTier::Mythical, "Mythical"),
         (RarityTier::Legendary, "Legendary"),
     ] {
-        let count = tier_map.values().filter(|&&v| v == tier).count();
+        let count = tier_counts.get(tier);
         let color = tier_color(tier, theme);
         let inner = row![
             text(label).size(11).color(color),
@@ -170,4 +166,90 @@ fn build_rarity_tier_strip(
         .align_y(Alignment::Center)
         .width(Length::Fill)
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game_view::types::{AchievementData, AchievementRow, SetFilter};
+    use crate::ui::theme::AppTheme;
+
+    fn state_with(set_ids: &[Option<i32>]) -> GameViewState {
+        let mut state = GameViewState::new(0);
+        state.achievements = set_ids
+            .iter()
+            .enumerate()
+            .map(|(i, set_id)| {
+                AchievementRow::from(AchievementData {
+                    set_id: *set_id,
+                    id: format!("a{i}"),
+                    display_name: format!("a{i}"),
+                    description: String::new(),
+                    is_hidden: false,
+                    is_achieved: false,
+                    unlock_time: None,
+                    permission: 0,
+                    icon: None,
+                })
+            })
+            .collect();
+        state.sets = vec![steamlens_core::AchievementSet {
+            id: 1,
+            name: "Extra".to_owned(),
+            dlc_app_id: None,
+            order: 0,
+            is_owned: true,
+            achievement_count: 0,
+        }];
+        state.recompute_derived();
+        state
+    }
+
+    fn selected_sort(state: &GameViewState) -> Vec<(String, bool)> {
+        let content = header_content(state, AppTheme::Dark);
+        let sort = content
+            .segments
+            .into_iter()
+            .find(|seg| seg.label == Some("SORT"))
+            .map(|seg| seg.items)
+            .unwrap_or_default();
+        sort.into_iter()
+            .map(|item| (item.label.into_owned(), item.selected))
+            .collect()
+    }
+
+    #[test]
+    fn sort_segments_omit_by_set_below_the_gate() {
+        let state = state_with(&[None, None, Some(1)]);
+        assert!(
+            selected_sort(&state)
+                .iter()
+                .any(|(label, _)| label == "By set")
+        );
+        let below = state_with(&[None, None]);
+        assert!(
+            selected_sort(&below)
+                .iter()
+                .all(|(label, _)| label != "By set")
+        );
+    }
+
+    #[test]
+    fn persisted_by_set_highlights_the_default_sort_below_the_gate() {
+        let mut state = state_with(&[None, None]);
+        state.achievement_sort = types::AchievementSort::BySet;
+        let selected: Vec<_> = selected_sort(&state)
+            .into_iter()
+            .filter(|(_, on)| *on)
+            .collect();
+        assert_eq!(selected, vec![("Unlock chance".to_owned(), true)]);
+    }
+
+    #[test]
+    fn tier_pill_counts_follow_the_selected_set() {
+        let mut state = state_with(&[None, None, Some(1)]);
+        state.set_filter = SetFilter::Set(Some(1));
+        state.recompute_scope();
+        assert_eq!(state.derived.summary.achievement_total, 1);
+    }
 }

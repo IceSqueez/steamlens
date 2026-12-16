@@ -1,5 +1,5 @@
 use super::state::SeededGameView;
-use super::types::{AchievementFilter, AchievementSort, BulkOp, RarityTier};
+use super::types::{AchievementFilter, AchievementSort, BulkOp, RarityTier, SetFilter};
 
 #[derive(Debug, Clone)]
 pub enum GameViewMessage {
@@ -40,6 +40,7 @@ pub enum GameViewMessage {
     },
     BarSliceHoverEntered(RarityTier),
     BarSliceHoverExited,
+    SetFilterChanged(SetFilter),
     InvalidateCacheClicked(u32),
     CacheSeeded {
         app_id: u32,

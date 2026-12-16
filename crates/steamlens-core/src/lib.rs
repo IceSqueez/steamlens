@@ -1,3 +1,4 @@
+mod achievement_set;
 pub mod app_assets;
 mod client;
 mod error;
@@ -15,6 +16,7 @@ mod steam_callback;
 pub mod steam_state;
 mod user_stats;
 
+pub use achievement_set::AchievementSetLayout;
 pub use app_assets::{discover_app_assets, read_app_assets};
 pub use client::{Client, Image, connect};
 pub use error::{LibraryError, SteamError};
@@ -23,7 +25,7 @@ pub use ipc::shm::{
     ShmError, ShmReader, ShmWriter, read_payload, sweep_orphans, unlink_at, write_payload,
 };
 pub use ipc::{
-    AchievementData, AchievementIcon, AchievementSummary, AchievementsCountPayload,
+    AchievementData, AchievementIcon, AchievementSet, AchievementSummary, AchievementsCountPayload,
     AchievementsFullPayload, AchievementsSummaryPayload, FrameError, ProbeResultPayload, StatData,
     StatValue, WorkerCommand, WorkerErrorStage, WorkerResponse,
 };

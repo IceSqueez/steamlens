@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use iced::widget::{
     button, column, container, image, lazy, rich_text, row, space, span, stack, text,
 };
@@ -10,9 +12,19 @@ use super::grid::{
 use super::{dracula_border_radius, tier_color};
 use crate::game_view::GameViewMessage;
 use crate::game_view::types::{AchievementRow, AchievementStatus, RarityTier};
+use crate::ui::set_color::set_color;
 use crate::ui::theme::{palette, theme_from_iced};
 use crate::ui::widgets::card::card;
 use crate::ui::widgets::pill::pill;
+use crate::ui::widgets::tooltip_box::tooltip_box;
+
+const SET_DOT_SIZE: f32 = 8.0;
+
+#[derive(Debug, Clone)]
+pub(super) struct SetChip {
+    pub color_index: usize,
+    pub name: Arc<str>,
+}
 
 #[derive(Hash, PartialEq, Eq)]
 struct AchievementCardDeps {
@@ -32,6 +44,8 @@ struct AchievementCardDeps {
     tier: Option<RarityTier>,
     card_w_bits: u32,
     theme: crate::ui::theme::AppTheme,
+    set_color_index: Option<usize>,
+    set_name_hash: u64,
 }
 
 impl AchievementCardDeps {
@@ -41,6 +55,7 @@ impl AchievementCardDeps {
         search_query_lower: &str,
         tier: Option<RarityTier>,
         theme: crate::ui::theme::AppTheme,
+        set_chip: Option<&SetChip>,
     ) -> Self {
         Self {
             id_hash: fnv64(row.data.id.as_bytes()),
@@ -59,6 +74,8 @@ impl AchievementCardDeps {
             tier,
             card_w_bits: card_w.to_bits(),
             theme,
+            set_color_index: set_chip.map(|c| c.color_index),
+            set_name_hash: set_chip.map_or(0, |c| fnv64(c.name.as_bytes())),
         }
     }
 }
@@ -79,8 +96,16 @@ pub(super) fn achievement_card_widget<'a>(
     tier: Option<RarityTier>,
     app_theme: crate::ui::theme::AppTheme,
     icon_handle: Option<iced::widget::image::Handle>,
+    set_chip: Option<SetChip>,
 ) -> Element<'a, GameViewMessage> {
-    let deps = AchievementCardDeps::new(row, card_w, &search_query_lower, tier, app_theme);
+    let deps = AchievementCardDeps::new(
+        row,
+        card_w,
+        &search_query_lower,
+        tier,
+        app_theme,
+        set_chip.as_ref(),
+    );
 
     let entry = row.clone();
     lazy(deps, move |_| {
@@ -91,6 +116,7 @@ pub(super) fn achievement_card_widget<'a>(
             tier,
             app_theme,
             icon_handle.clone(),
+            set_chip.as_ref(),
         )
     })
     .into()
@@ -139,6 +165,7 @@ fn render_achievement_card(
     tier: Option<RarityTier>,
     app_theme: crate::ui::theme::AppTheme,
     icon_handle: Option<iced::widget::image::Handle>,
+    set_chip: Option<&SetChip>,
 ) -> Element<'static, GameViewMessage> {
     let p = *palette(app_theme);
     let fg = p.text_primary;
@@ -409,6 +436,9 @@ fn render_achievement_card(
         None
     };
 
+    let set_dot: Option<Element<'static, GameViewMessage>> =
+        set_chip.map(|chip| set_chip_dot(chip, &p));
+
     let bottom_row: Element<'static, GameViewMessage> = if spoiler_hidden {
         let reveal_id = row.data.id.clone();
         let reveal_btn = button(text("Reveal").size(ACH_CARD_DESCRIPTION_TEXT_SIZE).style(
@@ -439,14 +469,23 @@ fn render_achievement_card(
             }
         });
 
-        row![reveal_btn, space().width(Length::Fill), badge]
-            .spacing(4)
-            .align_y(Alignment::Center)
+        let mut bottom: iced::widget::Row<'static, GameViewMessage> =
+            row![].spacing(4).align_y(Alignment::Center);
+        if let Some(dot) = set_dot {
+            bottom = bottom.push(dot);
+        }
+        bottom
+            .push(reveal_btn)
+            .push(space().width(Length::Fill))
+            .push(badge)
             .padding(Padding::default().left(8).right(8).bottom(8))
             .into()
     } else {
         let mut bottom: iced::widget::Row<'static, GameViewMessage> =
             row![].spacing(6).align_y(Alignment::Center);
+        if let Some(dot) = set_dot {
+            bottom = bottom.push(dot);
+        }
         if let Some(rb) = rarity_badge {
             bottom = bottom.push(rb);
         }
@@ -504,6 +543,29 @@ fn render_achievement_card(
     }
 
     card_widget.into()
+}
+
+fn set_chip_dot(
+    chip: &SetChip,
+    p: &crate::ui::theme::ThemePalette,
+) -> Element<'static, GameViewMessage> {
+    let color = set_color(p, chip.color_index);
+    let dot = container(space())
+        .width(Length::Fixed(SET_DOT_SIZE))
+        .height(Length::Fixed(SET_DOT_SIZE))
+        .style(move |_: &iced::Theme| container::Style {
+            background: Some(Background::Color(color)),
+            border: Border {
+                radius: (SET_DOT_SIZE / 2.0).into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        });
+    tooltip_box(
+        dot,
+        chip.name.to_string(),
+        iced::widget::tooltip::Position::Top,
+    )
 }
 
 pub(super) fn highlight_split<'a>(

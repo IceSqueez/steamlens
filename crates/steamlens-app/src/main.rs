@@ -1205,6 +1205,7 @@ mod tests {
         let mut state = GameViewState::new(105600);
         state.phase = game_view::GameViewPhase::Ready;
         let data = AchievementData {
+            set_id: None,
             id: "ACH_1".to_owned(),
             display_name: "Test".to_owned(),
             description: "desc".to_owned(),
@@ -1310,6 +1311,7 @@ mod tests {
         let mut state = GameViewState::new(105600);
         state.phase = GameViewPhase::Ready;
         let data = AchievementData {
+            set_id: None,
             id: "ACH_SECRET".to_owned(),
             display_name: "Secret".to_owned(),
             description: "desc".to_owned(),
@@ -1353,6 +1355,7 @@ mod tests {
             is_revealed: bool,
         ) -> AchievementRow {
             let mut r = AchievementRow::from(AchievementData {
+                set_id: None,
                 id: id.to_owned(),
                 display_name: name.to_owned(),
                 description: String::new(),
@@ -1400,6 +1403,7 @@ mod tests {
         };
 
         let mut zebra = AchievementRow::from(AchievementData {
+            set_id: None,
             id: "ZEBRA".to_owned(),
             display_name: "Zebra".to_owned(),
             description: String::new(),
@@ -1413,6 +1417,7 @@ mod tests {
         zebra.has_appeared = true;
 
         let mut ant = AchievementRow::from(AchievementData {
+            set_id: None,
             id: "ANT".to_owned(),
             display_name: "Ant".to_owned(),
             description: String::new(),
@@ -1453,6 +1458,7 @@ mod tests {
 
         fn unlocked_row(id: &str, name: &str) -> AchievementRow {
             let mut r = AchievementRow::from(AchievementData {
+                set_id: None,
                 id: id.to_owned(),
                 display_name: name.to_owned(),
                 description: String::new(),
@@ -1496,6 +1502,7 @@ mod tests {
 
         let make_achievement_row = |id: &str| {
             AchievementRow::from(AchievementData {
+                set_id: None,
                 id: id.to_owned(),
                 display_name: id.to_owned(),
                 description: String::new(),
@@ -1542,6 +1549,7 @@ mod tests {
 
         let mut state = GameViewState::new(105600);
         let data = AchievementData {
+            set_id: None,
             id: "ACH_HIDDEN".to_owned(),
             display_name: "Spoiler".to_owned(),
             description: "hidden".to_owned(),
@@ -1560,6 +1568,7 @@ mod tests {
             SteamReply::AchievementsFull {
                 achievements: vec![data],
                 stats: vec![],
+                sets: vec![],
             },
             &mut App::default().context,
         );
@@ -1729,6 +1738,7 @@ mod tests {
         app.context.game_cache.entries.insert(
             app_id,
             cache::GameCacheEntry {
+                sets: Vec::new(),
                 schema_version: cache::CURRENT_SCHEMA_VERSION,
                 app_id,
                 name: "Team Fortress 2".to_owned(),
@@ -1820,6 +1830,7 @@ mod tests {
         if let Screen::GameView(state) = &mut app.screen {
             use crate::game_view::types::{AchievementData, AchievementRow};
             let data = AchievementData {
+                set_id: None,
                 id: "ACH".to_owned(),
                 display_name: "x".to_owned(),
                 description: String::new(),
@@ -1862,6 +1873,7 @@ mod tests {
             .map(|&app_id| CacheHit {
                 app_id,
                 entry: GameCacheEntry {
+                    sets: Vec::new(),
                     schema_version: CURRENT_SCHEMA_VERSION,
                     app_id,
                     name: format!("Game {app_id}"),

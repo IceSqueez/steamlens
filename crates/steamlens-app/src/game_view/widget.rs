@@ -8,7 +8,7 @@ use crate::capsule_cache::CapsuleSize;
 use crate::ui::theme::{AppTheme, palette, theme_from_iced};
 use crate::ui::widgets::skeleton::skeleton_box;
 use crate::ui::widgets::widget::{
-    WidgetSummary, breakdown_row, cards_separator, rarity_bar, rarity_cards, widget_panel,
+    WidgetSummary, cards_separator, rarity_bar, rarity_cards, scoped_breakdown_row, widget_panel,
 };
 
 use super::GameViewMessage;
@@ -42,20 +42,17 @@ pub fn compute_game_summary(achievements: &[AchievementRow]) -> WidgetSummary {
     compute_game_summary_with_tier_map(achievements, &tier_map)
 }
 
-pub fn compute_game_summary_with_tier_map(
-    achievements: &[AchievementRow],
+pub fn compute_game_summary_with_tier_map<'a>(
+    achievements: impl IntoIterator<Item = &'a AchievementRow>,
     tier_map: &HashMap<String, RarityTier>,
 ) -> WidgetSummary {
-    let mut summary = WidgetSummary {
-        earned_total: achievements.iter().filter(|r| r.data.is_achieved).count() as u32,
-        achievement_total: achievements.len() as u32,
-        ..WidgetSummary::default()
-    };
-
+    let mut summary = WidgetSummary::default();
     for ach in achievements {
+        summary.achievement_total += 1;
         if !ach.data.is_achieved {
             continue;
         }
+        summary.earned_total += 1;
         if let Some(tier) = tier_map.get(&ach.data.id).copied() {
             summary.add_tier(tier, 1);
         }
@@ -74,6 +71,7 @@ pub struct GameWidgetParams<'a> {
     pub skeleton_phase: f32,
     pub hovered_bar_slice: Option<RarityTier>,
     pub summary: WidgetSummary,
+    pub scope: Option<&'a str>,
     pub theme: AppTheme,
 }
 
@@ -84,15 +82,7 @@ pub fn game_widget<'a>(params: GameWidgetParams<'a>) -> Element<'a, GameViewMess
         &params.capsules.unavailable,
         params.skeleton_phase,
     );
-    let inner_col = build_left_column(
-        params.app_id,
-        params.game_name,
-        params.genre,
-        params.playtime_minutes,
-        &params.summary,
-        params.hovered_bar_slice,
-        params.theme,
-    );
+    let inner_col = build_left_column(&params);
     let left_content: Element<'a, GameViewMessage> = row![capsule_el, inner_col]
         .spacing(16)
         .align_y(Alignment::Center)
@@ -103,18 +93,17 @@ pub fn game_widget<'a>(params: GameWidgetParams<'a>) -> Element<'a, GameViewMess
 
 const HEADER_BLOCK_H: f32 = 64.0;
 
-fn build_left_column<'a>(
-    app_id: u32,
-    game_name: &'a str,
-    genre: Option<&'a str>,
-    playtime_minutes: Option<u32>,
-    summary: &WidgetSummary,
-    hovered_bar_slice: Option<RarityTier>,
-    theme: AppTheme,
-) -> Element<'a, GameViewMessage> {
-    let header_row = build_game_header(app_id, game_name, genre, playtime_minutes);
+fn build_left_column<'a>(params: &GameWidgetParams<'a>) -> Element<'a, GameViewMessage> {
+    let summary = &params.summary;
+    let theme = params.theme;
+    let header_row = build_game_header(
+        params.app_id,
+        params.game_name,
+        params.genre,
+        params.playtime_minutes,
+    );
     let bar: Element<'a, GameViewMessage> = rarity_bar::<GameViewMessage>(*summary, theme)
-        .hovered(hovered_bar_slice)
+        .hovered(params.hovered_bar_slice)
         .on_hover(|tier| match tier {
             Some(t) => GameViewMessage::BarSliceHoverEntered(t),
             None => GameViewMessage::BarSliceHoverExited,
@@ -123,7 +112,7 @@ fn build_left_column<'a>(
 
     column![
         header_row,
-        breakdown_row::<GameViewMessage>(summary),
+        scoped_breakdown_row::<GameViewMessage>(summary, params.scope),
         bar,
         rarity_cards::<GameViewMessage>(summary, theme),
         iced::widget::Space::new().height(Length::Fill),
@@ -344,6 +333,7 @@ mod tests {
 
     fn make_ach(id: &str, is_achieved: bool, pct: Option<f32>) -> AchievementRow {
         let data = AchievementData {
+            set_id: None,
             id: id.to_owned(),
             display_name: id.to_owned(),
             description: String::new(),

@@ -151,6 +151,7 @@ mod tests {
 
     fn make_cache_entry(app_id: u32, cached_at: u64, change_number: u32) -> GameCacheEntry {
         GameCacheEntry {
+            sets: Vec::new(),
             schema_version: CURRENT_SCHEMA_VERSION,
             app_id,
             name: format!("Game {app_id}"),

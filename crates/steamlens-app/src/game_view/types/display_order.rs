@@ -1,11 +1,13 @@
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::filters::{AchievementFilter, AchievementSort};
 use super::rarity::RarityTier;
 #[cfg(test)]
 use super::rarity::compute_tier_map;
 use super::rows::AchievementRow;
+use super::set_filter::SetFilter;
+use super::set_summary::SetSummary;
 
 fn display_group(row: &AchievementRow) -> u8 {
     if row.data.is_achieved {
@@ -32,18 +34,23 @@ fn tier_rank(tier: Option<RarityTier>) -> u8 {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+pub struct VisibleQuery<'a> {
+    pub filter: AchievementFilter,
+    pub search: &'a str,
+    pub sort: AchievementSort,
+    pub rarity_tier_set: &'a HashSet<RarityTier>,
+    pub include_hidden: bool,
+    pub unlocked_at_top: bool,
+    pub set_filter: SetFilter,
+    pub sets: &'a [SetSummary],
+}
+
 pub fn visible_achievement_indices(
     achievements: &[AchievementRow],
     tier_map: &HashMap<String, RarityTier>,
-    filter: AchievementFilter,
-    search: &str,
-    sort: AchievementSort,
-    rarity_tier_set: &std::collections::HashSet<RarityTier>,
-    include_hidden: bool,
-    unlocked_at_top: bool,
+    q: &VisibleQuery<'_>,
 ) -> Vec<usize> {
-    let query = search.to_lowercase();
+    let query = q.search.to_lowercase();
     let mut filtered: Vec<(usize, &AchievementRow)> = achievements
         .iter()
         .enumerate()
@@ -53,7 +60,7 @@ pub fn visible_achievement_indices(
             }
             let is_spoiler = row.is_spoiler_hidden();
             let is_hidden_attribute = row.data.is_hidden;
-            let filter_ok = match filter {
+            let filter_ok = match q.filter {
                 AchievementFilter::All => true,
                 AchievementFilter::Unlocked => row.data.is_achieved,
                 AchievementFilter::Locked => !row.data.is_achieved,
@@ -62,23 +69,86 @@ pub fn visible_achievement_indices(
                 || row.data.display_name.to_lowercase().contains(&query)
                 || row.data.description.to_lowercase().contains(&query)
                 || row.data.id.to_lowercase().contains(&query);
-            let any_pill_selected = !rarity_tier_set.is_empty() || include_hidden;
+            let any_pill_selected = !q.rarity_tier_set.is_empty() || q.include_hidden;
             let rarity_ok = if !any_pill_selected {
                 true
             } else {
                 let tier_match = !is_spoiler
                     && match tier_map.get(&row.data.id).copied() {
-                        Some(tier) => rarity_tier_set.contains(&tier),
+                        Some(tier) => q.rarity_tier_set.contains(&tier),
                         None => false,
                     };
-                let hidden_match = is_hidden_attribute && include_hidden;
+                let hidden_match = is_hidden_attribute && q.include_hidden;
                 tier_match || hidden_match
             };
-            filter_ok && search_ok && rarity_ok
+            filter_ok && search_ok && rarity_ok && q.set_filter.matches(row)
         })
         .collect();
-    sort_indexed_for_display(&mut filtered, tier_map, sort, unlocked_at_top);
+    sort_indexed_for_display(&mut filtered, tier_map, q.sort, q.unlocked_at_top, q.sets);
     filtered.into_iter().map(|(i, _)| i).collect()
+}
+
+fn cmp_unlock_chance(a: &AchievementRow, b: &AchievementRow, unlocked_at_top: bool) -> Ordering {
+    let hidden_cmp = is_hidden_pending_unlock(a).cmp(&is_hidden_pending_unlock(b));
+    let group_cmp = if unlocked_at_top {
+        display_group(a).cmp(&display_group(b))
+    } else {
+        Ordering::Equal
+    };
+    hidden_cmp
+        .then(group_cmp)
+        .then_with(|| match (a.rarity_percent, b.rarity_percent) {
+            (Some(x), Some(y)) => y.partial_cmp(&x).unwrap_or(Ordering::Equal),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => Ordering::Equal,
+        })
+        .then_with(|| cmp_name(a, b))
+}
+
+fn cmp_rarity_and_name(
+    a: &AchievementRow,
+    b: &AchievementRow,
+    tier_map: &HashMap<String, RarityTier>,
+    unlocked_at_top: bool,
+) -> Ordering {
+    let hidden_cmp = is_hidden_pending_unlock(a).cmp(&is_hidden_pending_unlock(b));
+    let group_cmp = if unlocked_at_top {
+        display_group(a).cmp(&display_group(b))
+    } else {
+        Ordering::Equal
+    };
+    hidden_cmp
+        .then(group_cmp)
+        .then_with(|| {
+            tier_rank(tier_map.get(&a.data.id).copied())
+                .cmp(&tier_rank(tier_map.get(&b.data.id).copied()))
+        })
+        .then_with(|| cmp_name(a, b))
+}
+
+fn cmp_name_grouped(a: &AchievementRow, b: &AchievementRow, unlocked_at_top: bool) -> Ordering {
+    let hidden_cmp = is_hidden_pending_unlock(a).cmp(&is_hidden_pending_unlock(b));
+    let group_cmp = if unlocked_at_top {
+        display_group(a).cmp(&display_group(b))
+    } else {
+        Ordering::Equal
+    };
+    hidden_cmp.then(group_cmp).then_with(|| cmp_name(a, b))
+}
+
+fn cmp_name(a: &AchievementRow, b: &AchievementRow) -> Ordering {
+    a.data
+        .display_name
+        .to_lowercase()
+        .cmp(&b.data.display_name.to_lowercase())
+}
+
+fn set_ranks(sets: &[SetSummary]) -> HashMap<Option<i32>, usize> {
+    sets.iter()
+        .enumerate()
+        .map(|(rank, set)| (set.id, rank))
+        .collect()
 }
 
 fn sort_indexed_for_display(
@@ -86,72 +156,26 @@ fn sort_indexed_for_display(
     tier_map: &HashMap<String, RarityTier>,
     sort: AchievementSort,
     unlocked_at_top: bool,
+    sets: &[SetSummary],
 ) {
-    match sort {
+    match sort.effective(!sets.is_empty()) {
         AchievementSort::UnlockChance => {
-            rows.sort_by(|(_, a), (_, b)| {
-                let hidden_cmp = is_hidden_pending_unlock(a).cmp(&is_hidden_pending_unlock(b));
-                let group_cmp = if unlocked_at_top {
-                    display_group(a).cmp(&display_group(b))
-                } else {
-                    Ordering::Equal
-                };
-                hidden_cmp
-                    .then(group_cmp)
-                    .then_with(|| {
-                        let pa = a.rarity_percent;
-                        let pb = b.rarity_percent;
-                        match (pa, pb) {
-                            (Some(x), Some(y)) => y.partial_cmp(&x).unwrap_or(Ordering::Equal),
-                            (Some(_), None) => Ordering::Less,
-                            (None, Some(_)) => Ordering::Greater,
-                            (None, None) => Ordering::Equal,
-                        }
-                    })
-                    .then_with(|| {
-                        a.data
-                            .display_name
-                            .to_lowercase()
-                            .cmp(&b.data.display_name.to_lowercase())
-                    })
-            });
+            rows.sort_by(|(_, a), (_, b)| cmp_unlock_chance(a, b, unlocked_at_top));
         }
         AchievementSort::RarityAndName => {
-            rows.sort_by(|(_, a), (_, b)| {
-                let hidden_cmp = is_hidden_pending_unlock(a).cmp(&is_hidden_pending_unlock(b));
-                let group_cmp = if unlocked_at_top {
-                    display_group(a).cmp(&display_group(b))
-                } else {
-                    Ordering::Equal
-                };
-                hidden_cmp
-                    .then(group_cmp)
-                    .then_with(|| {
-                        tier_rank(tier_map.get(&a.data.id).copied())
-                            .cmp(&tier_rank(tier_map.get(&b.data.id).copied()))
-                    })
-                    .then_with(|| {
-                        a.data
-                            .display_name
-                            .to_lowercase()
-                            .cmp(&b.data.display_name.to_lowercase())
-                    })
-            });
+            rows.sort_by(|(_, a), (_, b)| cmp_rarity_and_name(a, b, tier_map, unlocked_at_top));
         }
         AchievementSort::Name => {
+            rows.sort_by(|(_, a), (_, b)| cmp_name_grouped(a, b, unlocked_at_top));
+        }
+        AchievementSort::BySet => {
+            let ranks = set_ranks(sets);
+            let rank =
+                |row: &AchievementRow| ranks.get(&row.data.set_id).copied().unwrap_or(usize::MAX);
             rows.sort_by(|(_, a), (_, b)| {
-                let hidden_cmp = is_hidden_pending_unlock(a).cmp(&is_hidden_pending_unlock(b));
-                let group_cmp = if unlocked_at_top {
-                    display_group(a).cmp(&display_group(b))
-                } else {
-                    Ordering::Equal
-                };
-                hidden_cmp.then(group_cmp).then_with(|| {
-                    a.data
-                        .display_name
-                        .to_lowercase()
-                        .cmp(&b.data.display_name.to_lowercase())
-                })
+                rank(a)
+                    .cmp(&rank(b))
+                    .then_with(|| cmp_unlock_chance(a, b, unlocked_at_top))
             });
         }
     }
@@ -170,12 +194,16 @@ pub fn visible_achievement_ids<'a>(
     visible_achievement_indices(
         achievements,
         &tier_map,
-        filter,
-        search,
-        sort,
-        rarity_tier_set,
-        include_hidden,
-        true,
+        &VisibleQuery {
+            filter,
+            search,
+            sort,
+            rarity_tier_set,
+            include_hidden,
+            unlocked_at_top: true,
+            set_filter: SetFilter::All,
+            sets: &[],
+        },
     )
     .into_iter()
     .map(|i| achievements[i].data.id.as_str())
@@ -190,6 +218,7 @@ mod tests {
     fn make_achievement_row(id: &str, rarity: Option<f32>) -> AchievementRow {
         AchievementRow {
             data: AchievementData {
+                set_id: None,
                 id: id.to_owned(),
                 display_name: id.to_owned(),
                 description: String::new(),
@@ -231,6 +260,7 @@ mod tests {
     ) -> AchievementRow {
         AchievementRow {
             data: AchievementData {
+                set_id: None,
                 id: id.to_owned(),
                 display_name: id.to_owned(),
                 description: String::new(),
@@ -384,6 +414,7 @@ mod tests {
             has_appeared: true,
             is_dirty: true,
             data: AchievementData {
+                set_id: None,
                 id: "dirty_lock".to_owned(),
                 display_name: "dirty_lock".to_owned(),
                 description: String::new(),
@@ -712,12 +743,16 @@ mod tests {
         let indices = visible_achievement_indices(
             &rows,
             &tier_map,
-            AchievementFilter::All,
-            "",
-            AchievementSort::UnlockChance,
-            &std::collections::HashSet::new(),
-            false,
-            false,
+            &VisibleQuery {
+                filter: AchievementFilter::All,
+                search: "",
+                sort: AchievementSort::UnlockChance,
+                rarity_tier_set: &HashSet::new(),
+                include_hidden: false,
+                unlocked_at_top: false,
+                set_filter: SetFilter::All,
+                sets: &[],
+            },
         );
         let ordered: Vec<&str> = indices.iter().map(|&i| rows[i].data.id.as_str()).collect();
 
@@ -741,12 +776,16 @@ mod tests {
         let indices = visible_achievement_indices(
             &rows,
             &tier_map,
-            AchievementFilter::All,
-            "",
-            AchievementSort::UnlockChance,
-            &std::collections::HashSet::new(),
-            false,
-            false,
+            &VisibleQuery {
+                filter: AchievementFilter::All,
+                search: "",
+                sort: AchievementSort::UnlockChance,
+                rarity_tier_set: &HashSet::new(),
+                include_hidden: false,
+                unlocked_at_top: false,
+                set_filter: SetFilter::All,
+                sets: &[],
+            },
         );
         let ordered: Vec<&str> = indices.iter().map(|&i| rows[i].data.id.as_str()).collect();
         assert_eq!(
@@ -754,5 +793,187 @@ mod tests {
             Some("hidden_locked"),
             "even with unlocked_at_top off, hidden-pending must stay last"
         );
+    }
+
+    fn in_set(mut row: AchievementRow, set_id: Option<i32>) -> AchievementRow {
+        row.data.set_id = set_id;
+        row
+    }
+
+    fn set_rows() -> Vec<AchievementRow> {
+        vec![
+            in_set(make_appeared("base_a", Some(50.0)), None),
+            in_set(make_appeared("base_b", Some(2.0)), None),
+            in_set(make_appeared("dlc_a", Some(40.0)), Some(3)),
+            in_set(make_appeared("dlc_b", Some(1.5)), Some(3)),
+            in_set(make_appeared("free_a", Some(30.0)), Some(1)),
+        ]
+    }
+
+    fn query_with(set_filter: SetFilter) -> VisibleQuery<'static> {
+        static NO_TIERS: std::sync::LazyLock<HashSet<RarityTier>> =
+            std::sync::LazyLock::new(HashSet::new);
+        VisibleQuery {
+            filter: AchievementFilter::All,
+            search: "",
+            sort: AchievementSort::Name,
+            rarity_tier_set: &NO_TIERS,
+            include_hidden: false,
+            unlocked_at_top: true,
+            set_filter,
+            sets: &[],
+        }
+    }
+
+    fn ids_for(rows: &[AchievementRow], query: &VisibleQuery<'_>) -> Vec<String> {
+        let tier_map = compute_tier_map(rows);
+        visible_achievement_indices(rows, &tier_map, query)
+            .into_iter()
+            .map(|i| rows[i].data.id.clone())
+            .collect()
+    }
+
+    #[test]
+    fn set_filter_all_is_a_no_op() {
+        let rows = set_rows();
+        assert_eq!(
+            ids_for(&rows, &query_with(SetFilter::All)),
+            vec!["base_a", "base_b", "dlc_a", "dlc_b", "free_a"]
+        );
+    }
+
+    #[test]
+    fn set_filter_narrows_to_one_set() {
+        let rows = set_rows();
+        assert_eq!(
+            ids_for(&rows, &query_with(SetFilter::Set(Some(3)))),
+            vec!["dlc_a", "dlc_b"]
+        );
+    }
+
+    #[test]
+    fn set_filter_base_matches_rows_without_set() {
+        let rows = set_rows();
+        assert_eq!(
+            ids_for(&rows, &query_with(SetFilter::Set(None))),
+            vec!["base_a", "base_b"]
+        );
+    }
+
+    #[test]
+    fn set_filter_unknown_set_yields_nothing() {
+        let rows = set_rows();
+        assert!(ids_for(&rows, &query_with(SetFilter::Set(Some(99)))).is_empty());
+    }
+
+    #[test]
+    fn set_filter_combines_with_search_status_and_tier() {
+        let mut rows = set_rows();
+        rows[3].data.is_achieved = true;
+        let tiers = HashSet::from([RarityTier::Legendary]);
+
+        let mut query = query_with(SetFilter::Set(Some(3)));
+        query.search = "dlc_";
+        assert_eq!(ids_for(&rows, &query), vec!["dlc_b", "dlc_a"]);
+
+        query.search = "dlc_b";
+        assert_eq!(ids_for(&rows, &query), vec!["dlc_b"]);
+
+        query.search = "";
+        query.filter = AchievementFilter::Unlocked;
+        assert_eq!(ids_for(&rows, &query), vec!["dlc_b"]);
+
+        query.filter = AchievementFilter::Locked;
+        assert_eq!(ids_for(&rows, &query), vec!["dlc_a"]);
+
+        query.filter = AchievementFilter::All;
+        query.rarity_tier_set = &tiers;
+        assert_eq!(
+            ids_for(&rows, &query),
+            vec!["dlc_b"],
+            "only the rarest row of the chosen set survives the tier pill"
+        );
+
+        let mut other_set = query_with(SetFilter::Set(Some(1)));
+        other_set.rarity_tier_set = &tiers;
+        assert!(ids_for(&rows, &other_set).is_empty());
+    }
+
+    fn summaries_for(rows: &[AchievementRow]) -> Vec<SetSummary> {
+        let sets = [(1, 0), (3, 1)].map(|(id, order)| steamlens_core::AchievementSet {
+            id,
+            name: format!("Set {id}"),
+            dlc_app_id: None,
+            order,
+            is_owned: true,
+            achievement_count: 0,
+        });
+        crate::game_view::types::compute_set_summaries(rows, &sets)
+    }
+
+    fn by_set_ids(
+        rows: &[AchievementRow],
+        sets: &[SetSummary],
+        unlocked_at_top: bool,
+    ) -> Vec<String> {
+        let mut query = query_with(SetFilter::All);
+        query.sort = AchievementSort::BySet;
+        query.unlocked_at_top = unlocked_at_top;
+        query.sets = sets;
+        ids_for(rows, &query)
+    }
+
+    #[test]
+    fn by_set_orders_base_first_then_sets_with_default_order_inside() {
+        let rows = set_rows();
+        let sets = summaries_for(&rows);
+        assert_eq!(
+            by_set_ids(&rows, &sets, true),
+            vec!["base_a", "base_b", "free_a", "dlc_a", "dlc_b"]
+        );
+    }
+
+    #[test]
+    fn by_set_applies_unlocked_at_top_within_each_set_only() {
+        let mut rows = set_rows();
+        rows[1].data.is_achieved = true;
+        rows[3].data.is_achieved = true;
+        let sets = summaries_for(&rows);
+        assert_eq!(
+            by_set_ids(&rows, &sets, true),
+            vec!["base_b", "base_a", "free_a", "dlc_b", "dlc_a"]
+        );
+        assert_eq!(
+            by_set_ids(&rows, &sets, false),
+            vec!["base_a", "base_b", "free_a", "dlc_a", "dlc_b"]
+        );
+    }
+
+    #[test]
+    fn by_set_is_stable_for_equal_rows() {
+        let mut rows = vec![
+            in_set(make_appeared("same", Some(10.0)), Some(3)),
+            in_set(make_appeared("same", Some(10.0)), Some(3)),
+            in_set(make_appeared("base", Some(10.0)), None),
+        ];
+        rows[0].data.description = "first".to_owned();
+        rows[1].data.description = "second".to_owned();
+        let sets = summaries_for(&rows);
+        let mut query = query_with(SetFilter::All);
+        query.sort = AchievementSort::BySet;
+        query.sets = &sets;
+        let tier_map = compute_tier_map(&rows);
+        let indices = visible_achievement_indices(&rows, &tier_map, &query);
+        assert_eq!(indices, vec![2, 0, 1]);
+    }
+
+    #[test]
+    fn by_set_below_the_gate_equals_the_default_order() {
+        let rows = set_rows();
+        let mut by_set = query_with(SetFilter::All);
+        by_set.sort = AchievementSort::BySet;
+        let mut default = query_with(SetFilter::All);
+        default.sort = AchievementSort::UnlockChance;
+        assert_eq!(ids_for(&rows, &by_set), ids_for(&rows, &default));
     }
 }

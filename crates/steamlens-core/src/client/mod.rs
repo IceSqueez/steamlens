@@ -6,6 +6,7 @@ mod internal;
 mod user;
 mod utils;
 
+use crate::achievement_set::AchievementSetLayout;
 use crate::error::{LibraryError, SteamError};
 use crate::library::{GameSummary, enumerate_owned_games_impl};
 use crate::stat_schema::{StatDescriptor, load as load_stat_descriptors};
@@ -107,6 +108,10 @@ impl Client {
 
     pub fn stat_descriptors(&self, app_id: u32) -> Result<Vec<StatDescriptor>, SteamError> {
         load_stat_descriptors(app_id)
+    }
+
+    pub fn achievement_set_layout(&self, app_id: u32) -> Result<AchievementSetLayout, SteamError> {
+        AchievementSetLayout::load(app_id)
     }
 
     pub fn poll_callbacks(&self) -> Result<Vec<SteamCallback>, SteamError> {

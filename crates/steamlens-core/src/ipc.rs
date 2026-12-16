@@ -4,7 +4,7 @@ pub mod types;
 use thiserror::Error;
 
 pub use types::{
-    AchievementData, AchievementIcon, AchievementSummary, AchievementsCountPayload,
+    AchievementData, AchievementIcon, AchievementSet, AchievementSummary, AchievementsCountPayload,
     AchievementsFullPayload, AchievementsSummaryPayload, ProbeResultPayload, StatData, StatValue,
 };
 
@@ -374,6 +374,7 @@ mod tests {
             unlock_time: None,
             permission: 3,
             icon: None,
+            set_id: Some(-4),
         };
 
         let framed = encode_frame(&original).expect("encode must succeed");
@@ -387,6 +388,7 @@ mod tests {
         assert_eq!(decoded.is_achieved, original.is_achieved);
         assert_eq!(decoded.unlock_time, original.unlock_time);
         assert_eq!(decoded.permission, original.permission);
+        assert_eq!(decoded.set_id, original.set_id);
         assert!(decoded.icon.is_none());
     }
 
