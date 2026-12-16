@@ -1,9 +1,30 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [1.0.9] - 2026-12-16
+### ⚙️ Miscellaneous Tasks
+- *(deps)* Bump dependency versions
+
+### 🚀 Features
+- *(core)* Group DLC achievemetns
+
+### 🛠️ Build
+- *(deps)* Update Cargo.lock to latest compatible versions
+- *(deps)* Mark unfixable lru and font-stack advisories in audit config
+- *(deps)* Update dependencies to resolve security advisories
+- Target main in dependabot config and ignore unfixable zbus advisories
+- *(deps)* Bump actions/checkout from 6 to 7
+- *(deps)* Bump actions/cache from 4 to 6
+
 ## [1.0.8] - 2026-07-16
+### ⚙️ Miscellaneous Tasks
+- Release
+
 ### 🐛 Bug Fixes
 - *(core)* Distinguish a declined user session from a dead Steam client
+
+### 📚 Documentation
+- *(release)* Release v1.0.8
 
 ### 🛠️ Build
 - *(deps)* Update Cargo.lock to patch RUSTSEC-2026-0204
